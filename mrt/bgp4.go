@@ -52,7 +52,7 @@ func (b4 *Bgp4) Init(mrt *Mrt) {
 
 // Reset prepares b4 for re-use
 func (b4 *Bgp4) Reset() {
-	b4.BgpData = nil
+	*b4 = Bgp4{Mrt: b4.Mrt} // NB: also the session metadata, or FromMsg could leak it
 }
 
 // FromMsg copies BGP message m into BGP4MP message b4.
