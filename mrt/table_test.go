@@ -448,3 +448,12 @@ func TestTableReader_V1_NoPeer(t *testing.T) {
 	require.Equal(t, "", msgs[0].Tags.Get("PEER_IP"))
 	require.Equal(t, "{}", string(msgs[0].Tags.ToJSON(nil)))
 }
+
+// a truncated record stays buffered, and is reported by Buffered
+func TestReader_Buffered(t *testing.T) {
+	rec := mrtRecord(TABLE_DUMP2, PEER_INDEX_TABLE, makePeerIndex(testPeer1))
+	_, br := tableReaderTest(t, rec[:len(rec)-3])
+	require.Equal(t, len(rec)-3, br.Buffered())
+	_, br = tableReaderTest(t, rec)
+	require.Zero(t, br.Buffered())
+}

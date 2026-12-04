@@ -41,6 +41,12 @@ func NewReader(p *pipe.Pipe, input *pipe.Input) *Reader {
 	}
 }
 
+// Buffered returns the number of input bytes waiting for more data, eg. a truncated
+// MRT record at the end of a file
+func (br *Reader) Buffered() int {
+	return len(br.ibuf)
+}
+
 // Write implements io.Writer and reads all MRT-BGP4MP messages from src
 // into the target Input. Must not be used concurrently.
 func (br *Reader) Write(src []byte) (n int, err error) {
