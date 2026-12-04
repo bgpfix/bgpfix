@@ -694,3 +694,15 @@ func TestAspath_Unique(t *testing.T) {
 		})
 	}
 }
+
+// empty raw MP data is "" in JSON, whether nil or not (eg. after buffer re-use)
+func TestMP_EmptyDataJSON(t *testing.T) {
+	for _, data := range [][]byte{nil, {}} {
+		mp := NewAttr(ATTR_MP_UNREACH).(*MP)
+		mp.AS = afi.AS_IPV4_MULTICAST
+		mp.Data = data
+		if js := string(mp.ToJSON(nil)); js != `{"af":"IPV4/MULTICAST","data":""}` {
+			t.Errorf("%#v: got %s", data, js)
+		}
+	}
+}

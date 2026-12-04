@@ -230,7 +230,10 @@ func (br *Reader) newPending(ats, nh []byte, pe *PeerEntry, pfx nlri.Prefix, ap 
 	// tag with peer metadata
 	if !br.NoTags {
 		t := (&m.Tags)
-		t.PeerAS, t.PeerIP = pe.AS, pe.IP
+		t.PeerAS = pe.AS
+		if !pe.IP.IsUnspecified() { // NB: as in BGP4MP, eg. the collector's own routes
+			t.PeerIP = pe.IP
+		}
 	}
 
 	return &tablePending{
