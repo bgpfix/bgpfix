@@ -100,6 +100,12 @@ func (br *Reader) emitTable(cb pipe.CallbackFunc) error {
 		v1fix = idx
 	}
 
+	// ADD-PATH RIB? (rfc8050/4.1)
+	ap := meta.AddPathOff
+	if mrt.Type == TABLE_DUMP2 && (mrt.Sub == RIB_IPV4_UNICAST_ADDPATH || mrt.Sub == RIB_IPV6_UNICAST_ADDPATH) {
+		ap = meta.AddPathOn
+	}
+
 	// process the RIB entries
 	for i := range t.Entries {
 		e := &t.Entries[i]
@@ -125,13 +131,19 @@ func (br *Reader) emitTable(cb pipe.CallbackFunc) error {
 			}
 		}
 
+		// the prefix, with Path Id iff ADD-PATH
+		pfx := t.Prefix
+		if ap == meta.AddPathOn {
+			pfx.Add = nlri.PathId(e.PathId)
+		}
+
 		// can we bundle into the pending UPDATE?
 		pend := ts.pending[idx]
 		if pend != nil {
-			psize := prefixWireLen(t.Prefix)
+			psize := prefixWireLen(pfx)
 			if bytes.Equal(pend.key, ats) && bytes.Equal(pend.nh, nh) &&
-				pend.size+psize <= tablePendingMax {
-				pend.m.Update.AddReach(t.Prefix)
+				pend.m.ParseAddPath == ap && pend.size+psize <= tablePendingMax {
+				pend.m.Update.AddReach(pfx)
 				pend.size += psize
 				br.Stats.Bundled++
 				continue
@@ -145,7 +157,7 @@ func (br *Reader) emitTable(cb pipe.CallbackFunc) error {
 		}
 
 		// start a new pending UPDATE
-		pend, err := br.newPending(ats, nh, &ts.peers[idx])
+		pend, err := br.newPending(ats, nh, &ts.peers[idx], pfx, ap)
 		if err != nil {
 			br.Stats.Garbled++
 			continue
@@ -163,9 +175,10 @@ func (br *Reader) emitTable(cb pipe.CallbackFunc) error {
 }
 
 // newPending starts a new pending UPDATE for a RIB entry from peer pe,
-// given its already-split attributes ats and next-hop bytes nh (borrowed).
+// given its already-split attributes ats and next-hop bytes nh (borrowed),
+// announcing pfx with ADD-PATH encoding ap.
 // Returns nil error iff the entry attributes parsed OK.
-func (br *Reader) newPending(ats, nh []byte, pe *PeerEntry) (*tablePending, error) {
+func (br *Reader) newPending(ats, nh []byte, pe *PeerEntry, pfx nlri.Prefix, ap *meta.AddPath) (*tablePending, error) {
 	mrt := br.mrt
 
 	// own the borrowed slices, they must outlive mrt.Data
@@ -182,7 +195,7 @@ func (br *Reader) newPending(ats, nh []byte, pe *PeerEntry) (*tablePending, erro
 	} else {
 		m.ParseAS4 = -1
 	}
-	m.ParseAddPath = meta.AddPathOff
+	m.ParseAddPath = ap
 
 	// parse the attributes
 	u.AttrsRaw = ats
@@ -212,7 +225,7 @@ func (br *Reader) newPending(ats, nh []byte, pe *PeerEntry) (*tablePending, erro
 	}
 
 	// announce the prefix
-	u.AddReach(mrt.Table.Prefix)
+	u.AddReach(pfx)
 
 	// tag with peer metadata
 	if !br.NoTags {
@@ -224,7 +237,7 @@ func (br *Reader) newPending(ats, nh []byte, pe *PeerEntry) (*tablePending, erro
 		m:    m,
 		key:  ats,
 		nh:   nh,
-		size: msg.HEADLEN + 4 + len(ats) + 64 + prefixWireLen(mrt.Table.Prefix),
+		size: msg.HEADLEN + 4 + len(ats) + 64 + prefixWireLen(pfx),
 	}, nil
 }
 
@@ -308,5 +321,8 @@ func tableAttrs(blob []byte) (ats, nh []byte, err error) {
 
 // prefixWireLen estimates the marshaled NLRI size of prefix p
 func prefixWireLen(p nlri.Prefix) int {
+	if p.Add != nil {
+		return 4 + 1 + (p.Bits()+7)/8 // NB: ADD-PATH Path Id
+	}
 	return 1 + (p.Bits()+7)/8
 }
