@@ -75,6 +75,7 @@ func TestTagsJSONRoundTrip(t *testing.T) {
 		var a, b Tags
 		a.Set("k", v)
 		a.Set(`we"ird`, v)
+		a.Set(`back\slash\n`, v) // NB: literal backslashes in a key
 		js := a.ToJSON(nil)
 		for range 3 { // NB: no extra escaping per cycle
 			b.Reset()
@@ -83,7 +84,7 @@ func TestTagsJSONRoundTrip(t *testing.T) {
 			}
 			js = b.ToJSON(nil)
 		}
-		if b.Get("k") != v || b.Get(`we"ird`) != v {
+		if b.Get("k") != v || b.Get(`we"ird`) != v || b.Get(`back\slash\n`) != v {
 			t.Errorf("%q: got %q via %s", v, b.Get("k"), js)
 		}
 	}

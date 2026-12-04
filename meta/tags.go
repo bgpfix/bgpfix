@@ -157,13 +157,12 @@ func (t *Tags) ToJSON(dst []byte) []byte {
 // FromJSON sets the tags in a JSON object src
 func (t *Tags) FromJSON(src []byte) error {
 	return json.ObjectEach(src, func(key string, val []byte, typ json.Type) error {
-		// NB: key and val alias src, which the reader re-uses: UnStr copies them
-		k, err := json.UnStr(json.B(key))
-		if err != nil {
-			return err
-		}
+		// NB: key and val alias src, which the reader re-uses: copy them
+		// NB: ObjectEach already unescaped the key, so just copy it
+		k := strings.Clone(key)
 		v := string(val)
 		if typ == json.STRING {
+			var err error
 			if v, err = json.UnStr(val); err != nil {
 				return err
 			}
