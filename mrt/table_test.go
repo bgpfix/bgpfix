@@ -436,3 +436,15 @@ func TestTableReader_V1(t *testing.T) {
 	ap := m.Update.Attrs.Get(attrs.ATTR_ASPATH).(*attrs.Aspath)
 	require.Equal(t, []uint32{65000}, ap.Segments[0].List)
 }
+
+// an unspecified peer address (the collector's own routes) is not tagged, as in BGP4MP
+func TestTableReader_V1_NoPeer(t *testing.T) {
+	ats := attrWK(1, 0)
+	ats = append(ats, attrWK(2, 2, 1, 0xfd, 0xe8)...)
+	ats = append(ats, attrWK(3, 192, 0, 2, 1)...)
+	raw := mrtRecord(TABLE_DUMP, TD_IPV4, makeV1(0, netip.IPv4Unspecified(), 0, ats))
+	msgs, _ := tableReaderTest(t, raw)
+	require.Len(t, msgs, 1)
+	require.Equal(t, "", msgs[0].Tags.Get("PEER_IP"))
+	require.Equal(t, "{}", string(msgs[0].Tags.ToJSON(nil)))
+}
