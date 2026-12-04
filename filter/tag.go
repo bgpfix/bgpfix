@@ -3,6 +3,8 @@ package filter
 import (
 	"fmt"
 	"regexp"
+
+	"github.com/bgpfix/bgpfix/meta"
 )
 
 func (e *Expr) tagParse() error {
@@ -24,11 +26,13 @@ func (e *Expr) tagParse() error {
 		return ErrOp
 	}
 
-	// make index either nil or string
+	// make index either nil or a valid tag key
 	if e.Idx != nil {
-		if _, ok := e.Idx.(string); !ok {
-			e.Idx = fmt.Sprintf("%v", e.Idx)
+		key := fmt.Sprintf("%v", e.Idx)
+		if !meta.ValidKey(key) {
+			return fmt.Errorf("invalid tag key %s, need [A-Za-z0-9_.:/-]", key)
 		}
+		e.Idx = key
 	}
 
 	e.Types = true

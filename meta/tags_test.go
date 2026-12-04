@@ -74,8 +74,7 @@ func TestTagsJSONRoundTrip(t *testing.T) {
 	for _, v := range []string{`a"b`, "x\ny", `c\d`, "zażółć", "tab\there"} {
 		var a, b Tags
 		a.Set("k", v)
-		a.Set(`we"ird`, v)
-		a.Set(`back\slash\n`, v) // NB: literal backslashes in a key
+		a.Set("COLLECTOR", v)
 		js := a.ToJSON(nil)
 		for range 3 { // NB: no extra escaping per cycle
 			b.Reset()
@@ -84,8 +83,29 @@ func TestTagsJSONRoundTrip(t *testing.T) {
 			}
 			js = b.ToJSON(nil)
 		}
-		if b.Get("k") != v || b.Get(`we"ird`) != v || b.Get(`back\slash\n`) != v {
+		if b.Get("k") != v || b.Collector != v {
 			t.Errorf("%q: got %q via %s", v, b.Get("k"), js)
 		}
+	}
+}
+
+// invalid keys are ignored, also in JSON input
+func TestTagsKeys(t *testing.T) {
+	var tags Tags
+	for _, k := range []string{"rov/192.0.2.0/24", "rov/2001:db8::/32", "my_tag-2"} {
+		tags.Set(k, "x")
+	}
+	for _, k := range []string{"", `we"ird`, `back\slash`, "a b", "a]", "a=b", "a,b", "*", "#1#10.0.0.0/8", "zażółć"} {
+		if ValidKey(k) {
+			t.Errorf("%q: valid", k)
+		}
+		tags.Set(k, "x")
+	}
+	if err := tags.FromJSON([]byte(`{"rov\/status":"VALID","we\"ird":"x","a\u0000":"x"}`)); err != nil {
+		t.Fatal(err)
+	}
+	js := string(tags.ToJSON(nil))
+	if js != `{"my_tag-2":"x","rov/192.0.2.0/24":"x","rov/2001:db8::/32":"x","rov/status":"VALID"}` {
+		t.Errorf("got %s", js)
 	}
 }

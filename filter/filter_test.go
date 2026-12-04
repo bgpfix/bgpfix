@@ -186,6 +186,7 @@ func TestParseValid(t *testing.T) {
 
 		// tags
 		`tag[source] == ris-live`,
+		`tag[rov/2001:db8::/32] == VALID`,
 		`tags`,
 
 		// complex
@@ -231,6 +232,8 @@ func TestParseInvalid(t *testing.T) {
 		{"af < 1", "af bad op"},
 		{"type ~ UPDATE", "type bad op"},
 		{"prefix[bad] == 1.2.3.4/32", "prefix bad index"},
+		{`tag["rov/status"] == VALID`, "tag key quoted"},
+		{"tag[a*] == x", "tag key bad char"},
 	}
 
 	for _, tc := range invalid {
