@@ -316,7 +316,11 @@ func (o *Open) FromJSON(src []byte) error {
 			if err != nil {
 				return err
 			}
-			o.SetASN(asn)
+			if asn <= math.MaxUint16 {
+				o.ASN = uint16(asn) // NB: as-is, the AS4 cap (if any) is in "caps"
+			} else {
+				o.SetASN(asn) // needs the AS4 cap
+			}
 
 		case "id":
 			o.Identifier, err = json.UnAddr(val)

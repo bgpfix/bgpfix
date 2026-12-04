@@ -72,6 +72,32 @@ func TestOpen_JSON(t *testing.T) {
 	require.Equal(t, uint16(180), msg2.Open.HoldTime)
 }
 
+func TestOpen_JSON_AS4(t *testing.T) {
+	from := func(j string) *Open {
+		m := NewMsg()
+		m.Open.Init(m)
+		m.Open.Caps.Init()
+		require.NoError(t, m.Open.FromJSON([]byte(j)))
+		return &m.Open
+	}
+
+	// no AS4 in, no AS4 out
+	o := from(`{"bgp":4,"asn":3333,"id":"192.0.2.1","hold":90,"caps":{"MP":["IPV4/UNICAST"]}}`)
+	require.Equal(t, uint16(3333), o.ASN)
+	require.False(t, o.Caps.Has(caps.CAP_AS4))
+	require.NotContains(t, string(o.ToJSON(nil)), `"AS4"`)
+
+	// AS4 kept as-is, also when "caps" comes first
+	o = from(`{"caps":{"AS4":4200000000},"asn":23456,"id":"192.0.2.1","hold":90}`)
+	require.Equal(t, uint16(AS_TRANS), o.ASN)
+	require.Equal(t, uint32(4200000000), o.GetASN())
+
+	// a 4-byte "asn" needs AS4
+	o = from(`{"asn":4200000000,"id":"192.0.2.1","hold":90}`)
+	require.Equal(t, uint16(AS_TRANS), o.ASN)
+	require.Equal(t, uint32(4200000000), o.GetASN())
+}
+
 func mustPrefix(s string) nlri.Prefix {
 	p, err := nlri.FromString(s)
 	if err != nil {
