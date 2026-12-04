@@ -331,3 +331,37 @@ func TestBGP4_FromMsgReuse(t *testing.T) {
 	require.False(t, mr.Bgp4.LocalIP.IsValid())
 	require.Same(t, mr, mr.Bgp4.Mrt)
 }
+
+// old Zebra dumps (eg. RIPE RIS rrc06 in 2003): 8-byte STATE_CHANGE, and
+// MESSAGE without interface, AF, and IPs (records from the real files)
+func TestBGP4_OldZebra(t *testing.T) {
+	parse := func(sub Sub, data []byte) (*Mrt, error) {
+		raw := append(makeMrtHeader(1041468484, BGP4MP, sub, uint32(len(data))), data...)
+		mr := NewMrt()
+		_, err := mr.FromBytes(raw)
+		require.NoError(t, err)
+		return mr, mr.Parse()
+	}
+
+	// state change: skipped, not an error
+	_, err := parse(BGP4_STATE_CHANGE, []byte{0x09, 0xd4, 0x31, 0x6e, 0, 3, 0, 2})
+	require.ErrorIs(t, err, ErrSub)
+
+	// KEEPALIVE from AS9615 to AS12654
+	data := append([]byte{0x25, 0x8f, 0x31, 0x6e}, makeBgpKeepalive()...)
+	mr, err := parse(BGP4_MESSAGE, data)
+	require.NoError(t, err)
+	require.Equal(t, uint32(9615), mr.Bgp4.PeerAS)
+	require.Equal(t, uint32(12654), mr.Bgp4.LocalAS)
+	require.False(t, mr.Bgp4.PeerIP.IsValid())
+
+	m := msg.NewMsg()
+	require.NoError(t, mr.Bgp4.ToMsg(m, false))
+	require.Equal(t, msg.KEEPALIVE, m.Type)
+	require.Equal(t, uint32(9615), m.Tags.PeerAS)
+
+	// AF 0xffff with a real interface index is still invalid
+	data = append([]byte{0x25, 0x8f, 0x31, 0x6e, 0, 1, 0xff, 0xff}, make([]byte, 8)...)
+	_, err = parse(BGP4_MESSAGE, append(data, makeBgpKeepalive()...))
+	require.ErrorIs(t, err, ErrAF)
+}
