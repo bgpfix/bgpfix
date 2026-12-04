@@ -16,6 +16,10 @@ const (
 	RIB_IPV6_UNICAST   Sub = 4
 	RIB_IPV6_MULTICAST Sub = 5
 	RIB_GENERIC        Sub = 6
+
+	// ADD-PATH variants (RFC 8050)
+	RIB_IPV4_UNICAST_ADDPATH Sub = 8
+	RIB_IPV6_UNICAST_ADDPATH Sub = 10
 )
 
 // legacy TABLE_DUMP (v1) subtypes = AFI values
@@ -35,6 +39,7 @@ type PeerEntry struct {
 type RibEntry struct {
 	PeerIndex  uint16    // index into the peer table
 	Originated time.Time // when the route was received
+	PathId     uint32    // ADD-PATH Path Identifier, iff an ADDPATH subtype
 	Attrs      []byte    // raw BGP path attributes, referencing Mrt.Data
 }
 
@@ -70,7 +75,7 @@ func (t *Table) Reset() {
 }
 
 // Parse parses t.Mrt as a TABLE_DUMP / TABLE_DUMP_V2 record, referencing data.
-// Unsupported subtypes (multicast, RIB_GENERIC, ADD_PATH) return ErrSub.
+// Unsupported subtypes (multicast, RIB_GENERIC) return ErrSub.
 func (t *Table) Parse() error {
 	t.Reset()
 	mrt := t.Mrt
@@ -82,9 +87,13 @@ func (t *Table) Parse() error {
 		case PEER_INDEX_TABLE:
 			return t.parsePeerIndex(buf)
 		case RIB_IPV4_UNICAST:
-			return t.parseRib(buf, false)
+			return t.parseRib(buf, false, false)
 		case RIB_IPV6_UNICAST:
-			return t.parseRib(buf, true)
+			return t.parseRib(buf, true, false)
+		case RIB_IPV4_UNICAST_ADDPATH:
+			return t.parseRib(buf, false, true)
+		case RIB_IPV6_UNICAST_ADDPATH:
+			return t.parseRib(buf, true, true)
 		default:
 			return ErrSub
 		}
@@ -166,8 +175,9 @@ func (t *Table) parsePeerIndex(buf []byte) error {
 	return nil
 }
 
-// parseRib parses a RIB_IPV4_UNICAST / RIB_IPV6_UNICAST record (rfc6396/4.3.2)
-func (t *Table) parseRib(buf []byte, ipv6 bool) error {
+// parseRib parses a RIB_IPV4_UNICAST / RIB_IPV6_UNICAST record (rfc6396/4.3.2),
+// or its ADDPATH variant, with a Path Identifier in each RIB entry (rfc8050/4.1)
+func (t *Table) parseRib(buf []byte, ipv6, addpath bool) error {
 	if len(buf) < 4+1 {
 		return ErrShort
 	}
@@ -187,15 +197,22 @@ func (t *Table) parseRib(buf []byte, ipv6 bool) error {
 	}
 	count := int(msb.Uint16(buf[0:2]))
 	buf = buf[2:]
+	hlen := 2 + 4 + 2 // peer index, originated time, attribute length
+	if addpath {
+		hlen += 4 // path identifier
+	}
 	for range count {
-		if len(buf) < 2+4+2 {
+		if len(buf) < hlen {
 			return ErrShort
 		}
 		var re RibEntry
 		re.PeerIndex = msb.Uint16(buf[0:2])
 		re.Originated = time.Unix(int64(msb.Uint32(buf[2:6])), 0).UTC()
-		alen := int(msb.Uint16(buf[6:8]))
-		buf = buf[8:]
+		if addpath {
+			re.PathId = msb.Uint32(buf[6:10])
+		}
+		alen := int(msb.Uint16(buf[hlen-2 : hlen]))
+		buf = buf[hlen:]
 		if len(buf) < alen {
 			return ErrShort
 		}

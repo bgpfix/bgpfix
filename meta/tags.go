@@ -12,6 +12,7 @@ import (
 // Tags are message tags. The well-known ones, with ALL-CAPS keys, are typed fields;
 // the others (lowercase by convention, eg. "rov/status") are kept sorted by key.
 // Get and Set work for all keys. An empty value means no tag.
+// Keys are limited to [A-Za-z0-9_.:/-], so they never need escaping.
 type Tags struct {
 	PeerIP    netip.Addr // PEER_IP: BGP peer address
 	PeerAS    uint32     // PEER_AS: BGP peer ASN
@@ -22,7 +23,7 @@ type Tags struct {
 	Router    string     // ROUTER: BMP router name or address
 	Src       string     // SRC: source stage name
 
-	Other []Tag // other tags, sorted by key
+	Other []Tag // other tags, sorted by key (NB: use Set to modify)
 }
 
 // Tag is a message tag
@@ -64,7 +65,17 @@ func (t *Tags) Get(key string) string {
 	return ""
 }
 
-// Set sets tag key to val; an empty or invalid val drops it
+// ValidKey returns true iff key is a valid tag key: [A-Za-z0-9_.:/-]+
+func ValidKey(key string) bool {
+	for _, c := range []byte(key) {
+		if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '-' <= c && c <= ':' || c == '_') { // NB: -./0-9: in a row
+			return false
+		}
+	}
+	return key != ""
+}
+
+// Set sets tag key to val; an empty or invalid val drops it, an invalid key is ignored
 func (t *Tags) Set(key, val string) {
 	switch key {
 	case "PEER_IP":
@@ -84,6 +95,9 @@ func (t *Tags) Set(key, val string) {
 	case "SRC":
 		t.Src = val
 	default:
+		if !ValidKey(key) {
+			return
+		}
 		i, ok := slices.BinarySearchFunc(t.Other, key, tagCmp)
 		switch {
 		case ok && val == "":
@@ -116,14 +130,12 @@ func (t *Tags) ToJSON(dst []byte) []byte {
 		if len(dst) > n {
 			dst = append(dst, ',')
 		}
-		dst = append(dst, '"')
-		dst = json.Ascii(dst, json.B(k))
-		dst = append(dst, `":"`...)
+		dst = append(append(append(dst, '"'), k...), `":"`...) // NB: valid keys need no escaping
 	}
 	str := func(k, v string) {
 		if v != "" {
 			key(k)
-			dst = append(json.Ascii(dst, json.B(v)), '"')
+			dst = append(json.Utf8(dst, json.B(v)), '"')
 		}
 	}
 	addr := func(k string, a netip.Addr) {
@@ -158,7 +170,16 @@ func (t *Tags) ToJSON(dst []byte) []byte {
 func (t *Tags) FromJSON(src []byte) error {
 	return json.ObjectEach(src, func(key string, val []byte, typ json.Type) error {
 		// NB: key and val alias src, which the reader re-uses: copy them
-		t.Set(strings.Clone(key), string(val))
+		// NB: ObjectEach already unescaped the key, so just copy it
+		k := strings.Clone(key)
+		v := string(val)
+		if typ == json.STRING {
+			var err error
+			if v, err = json.UnStr(val); err != nil {
+				return err
+			}
+		}
+		t.Set(k, v)
 		return nil
 	})
 }

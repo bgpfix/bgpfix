@@ -1,12 +1,14 @@
 package mrt
 
 import (
+	"bytes"
 	"context"
 	"net/netip"
 	"testing"
 	"time"
 
 	"github.com/bgpfix/bgpfix/attrs"
+	"github.com/bgpfix/bgpfix/caps"
 	"github.com/bgpfix/bgpfix/meta"
 	"github.com/bgpfix/bgpfix/msg"
 	"github.com/bgpfix/bgpfix/pipe"
@@ -253,6 +255,48 @@ func TestTableReader_V2_Aggregation(t *testing.T) {
 			t.Fatalf("unexpected PEER_AS: %q", tags.Get("PEER_AS"))
 		}
 	}
+}
+
+// TestTableReader_V2_AddPath: RIB_*_ADDPATH records (RFC 8050) give prefixes
+// with Path Ids, never bundled with plain RIB records
+func TestTableReader_V2_AddPath(t *testing.T) {
+	ats := attrsV4(65001, 1)
+	addpath := func(idx uint16, id uint32) []byte {
+		e := makeRibEntry(idx, ats)
+		return append(e[:6:6], append(appendUint32(nil, id), e[6:]...)...) // path id after originated
+	}
+
+	var raw []byte
+	raw = append(raw, mrtRecord(TABLE_DUMP2, PEER_INDEX_TABLE, makePeerIndex(testPeer1))...)
+	raw = append(raw, mrtRecord(TABLE_DUMP2, RIB_IPV4_UNICAST_ADDPATH, makeRib(0, netip.MustParsePrefix("10.0.0.0/8"),
+		addpath(0, 1), addpath(0, 1000)))...)
+	raw = append(raw, mrtRecord(TABLE_DUMP2, RIB_IPV4_UNICAST, makeRib(1, netip.MustParsePrefix("10.128.0.0/9"),
+		makeRibEntry(0, ats)))...)
+
+	msgs, br := tableReaderTest(t, raw)
+	require.Len(t, msgs, 2)
+	require.Equal(t, uint64(1), br.Stats.Bundled)
+	require.Zero(t, br.Stats.ParsedSkip)
+
+	// ADD-PATH UPDATE: 2 paths to the same prefix, survives a wire round-trip
+	m := msgs[0]
+	require.Equal(t, meta.AddPathOn, m.ParseAddPath)
+	require.NoError(t, m.Marshal(caps.Caps{}))
+	var wire bytes.Buffer
+	_, err := m.WriteTo(&wire)
+	require.NoError(t, err)
+	m2 := msg.NewMsg()
+	_, err = m2.FromBytes(wire.Bytes())
+	require.NoError(t, err)
+	m2.ParseAddPath = meta.AddPathOn
+	require.NoError(t, m2.Parse(caps.Caps{}))
+	require.Len(t, m2.Update.Reach, 2)
+	require.Equal(t, "#1#10.0.0.0/8", m2.Update.Reach[0].String())
+	require.Equal(t, "#1000#10.0.0.0/8", m2.Update.Reach[1].String())
+
+	// plain UPDATE
+	require.Equal(t, meta.AddPathOff, msgs[1].ParseAddPath)
+	require.Equal(t, "10.128.0.0/9", msgs[1].Update.Reach[0].String())
 }
 
 func TestTableReader_V2_AttrChange(t *testing.T) {

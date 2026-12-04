@@ -471,3 +471,13 @@ func TestFlowPrefix6_OffsetRoundtrip(t *testing.T) {
 		}
 	}
 }
+
+// a component with no value is malformed: it would be "null" in JSON, ie. silently dropped
+func TestFlowRaw_Empty(t *testing.T) {
+	mp := &MP{AS: afi.AS_IPV4_FLOWSPEC}
+	fs := NewMPFlowspec(mp).(*MPFlowspec)
+	mp.Data = []byte{0x01, byte(FLOW_LABEL)} // not an IPv4 type, hence raw
+	require.ErrorIs(t, fs.Unmarshal(caps.Caps{}, nil), ErrLength)
+	require.Error(t, FlowRule{}.FromJSON([]byte(`{"LABEL":"0x"}`), afi.AFI_IPV4))
+	require.Error(t, FlowRule{}.FromJSON([]byte(`{"FlowType(48)":""}`), afi.AFI_IPV4))
+}
