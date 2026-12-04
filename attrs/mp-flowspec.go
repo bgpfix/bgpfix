@@ -377,6 +377,9 @@ func NewFlowRaw(FlowType) FlowValue {
 }
 
 func (f *FlowRaw) Unmarshal(src []byte, cps caps.Caps) (int, error) {
+	if len(src) == 0 {
+		return 0, ErrLength // NB: would be "null" in JSON, ie. silently dropped
+	}
 	f.Raw = append(f.Raw[:0], src...) // NB: copy, src may be overwritten
 	return len(src), nil
 }
@@ -391,6 +394,9 @@ func (f *FlowRaw) ToJSON(dst []byte) []byte {
 
 func (f *FlowRaw) FromJSON(src []byte) (err error) {
 	f.Raw, err = json.UnHex(src, f.Raw[:0])
+	if err == nil && len(f.Raw) == 0 {
+		return ErrValue
+	}
 	return err
 }
 
