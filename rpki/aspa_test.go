@@ -270,4 +270,9 @@ func TestCacheVerifyPath(t *testing.T) {
 
 	result, _, _ := c.VerifyPath([]uint32{65001, 65002, 65003}, false)
 	require.Equal(t, ASPA_VALID, result)
+
+	result, _, _ = c.VerifyPath(nil, false)
+	require.Equal(t, ASPA_INVALID, result)
+	result, _, _ = c.VerifyPath([]uint32{}, true)
+	require.Equal(t, ASPA_INVALID, result)
 }

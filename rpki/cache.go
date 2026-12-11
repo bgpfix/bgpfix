@@ -120,7 +120,7 @@ func (c *Cache) addVRP(add bool, prefix netip.Prefix, maxLen uint8, asn uint32) 
 	}
 	i := slices.Index(next[p], entry)
 	if add {
-		if i < 0 {
+		if i < 0 && len(next[p]) < 1024 {
 			next[p] = append(next[p], entry)
 		}
 	} else {
