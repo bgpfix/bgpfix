@@ -35,11 +35,7 @@ func tagCmp(t Tag, key string) int { return strings.Compare(t.Key, key) }
 
 // Reset drops all tags
 func (t *Tags) Reset() {
-	clear(t.Other)
 	other := t.Other[:0]
-	if cap(other) > 64 {
-		other = nil
-	}
 	*t = Tags{Other: other}
 }
 
