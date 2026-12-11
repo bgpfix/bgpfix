@@ -79,8 +79,8 @@ func (o *Open) Parse() error {
 	} else {
 		params, ext := buf[10:], false
 
-		// extended length? (RFC 9072: opt parm len == 255 and next octet == 255)
-		if pslen == PARAM_EXTLEN && len(params) >= 3 && params[0] == PARAM_EXTLEN {
+		// extended length? (RFC 9072: told by the first type == 255, whatever pslen says)
+		if len(params) >= 3 && params[0] == PARAM_EXTLEN {
 			ext = true
 			pslen = int(msb.Uint16(params[1:3]))
 			params = params[3:]

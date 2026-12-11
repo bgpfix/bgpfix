@@ -85,7 +85,12 @@ func (u *Update) HasReach() bool {
 		return true
 	}
 	mp := u.ReachMP()
-	return mp != nil && mp.Prefixes() == nil && (len(mp.Data) > 0 || mp.Value != nil)
+	if mp == nil || mp.Prefixes() != nil {
+		return false
+	} else if fs, ok := mp.Value.(*attrs.MPFlowspec); ok {
+		return len(fs.Rules) > 0
+	}
+	return len(mp.Data) > 0 // not interpreted
 }
 
 // AddReach adds all reachable prefixes to u.

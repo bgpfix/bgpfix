@@ -3,6 +3,7 @@ package speaker
 
 import (
 	"context"
+	"maps"
 	"math"
 	"sync/atomic"
 	"time"
@@ -196,8 +197,10 @@ func (s *Speaker) sendOpen(ro *msg.Open) {
 		o.Identifier = ro.Identifier.Prev()
 	}
 
-	// clone mutable caps before modifying so we never race with s.pipe.Caps / opts.LocalCaps
-	o.Caps.Set(caps.CAP_AS4, caps.NewAS4(caps.CAP_AS4))
+	// NB: never modify caps shared with s.pipe.Caps / opts.LocalCaps; a nil cap is blocked
+	if o.Caps.Has(caps.CAP_AS4) {
+		o.Caps.Set(caps.CAP_AS4, caps.NewAS4(caps.CAP_AS4))
+	}
 	if opts.LocalASN >= 0 && opts.LocalASN <= math.MaxUint32 {
 		o.SetASN(uint32(opts.LocalASN)) // will add AS4
 	} else if opts.LocalASN < 0 && ro != nil {
@@ -218,19 +221,14 @@ func (s *Speaker) sendOpen(ro *msg.Open) {
 	// FIXME: add real capabilities
 	o.Caps.Use(caps.CAP_EXTENDED_MESSAGE)
 	o.Caps.Use(caps.CAP_ROUTE_REFRESH)
-	mp := caps.NewMP(caps.CAP_MP).(*caps.MP)
-	if prev, ok := o.Caps.Get(caps.CAP_MP).(*caps.MP); ok {
-		for as, v := range prev.Proto {
-			if v {
-				mp.Proto[as] = true
-			}
-		}
+	if prev, ok := o.Caps.Use(caps.CAP_MP).(*caps.MP); ok {
+		mp := &caps.MP{Proto: maps.Clone(prev.Proto)}
+		mp.Add(afi.AFI_IPV4, afi.SAFI_UNICAST)
+		mp.Add(afi.AFI_IPV4, afi.SAFI_FLOWSPEC)
+		mp.Add(afi.AFI_IPV6, afi.SAFI_UNICAST)
+		mp.Add(afi.AFI_IPV6, afi.SAFI_FLOWSPEC)
+		o.Caps.Set(caps.CAP_MP, mp)
 	}
-	mp.Add(afi.AFI_IPV4, afi.SAFI_UNICAST)
-	mp.Add(afi.AFI_IPV4, afi.SAFI_FLOWSPEC)
-	mp.Add(afi.AFI_IPV6, afi.SAFI_UNICAST)
-	mp.Add(afi.AFI_IPV6, afi.SAFI_FLOWSPEC)
-	o.Caps.Set(caps.CAP_MP, mp)
 
 	// queue for sending
 	s.in.WriteMsg(o.Msg)

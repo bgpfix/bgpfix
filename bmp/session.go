@@ -178,9 +178,6 @@ func addpath(snd, rcv *msg.Msg) *meta.AddPath {
 	for as := range s.Proto {
 		if s.Has(as, caps.ADDPATH_SEND) && r.Has(as, caps.ADDPATH_RECEIVE) {
 			ap.AS = append(ap.AS, as)
-			if len(ap.AS) >= 64 {
-				break
-			}
 		}
 	}
 	if len(ap.AS) == 0 {

@@ -49,6 +49,9 @@ func TestUpdate_FlowspecHasReachAndWithdraw(t *testing.T) {
 	mp.Data = []byte{0x05, 0x01, 0x18, 192, 0, 2} // 1 rule: dst 192.0.2.0/24
 
 	require.True(t, m.Update.HasReach())
+	mp.Value = attrs.NewMPFlowspec(mp) // interpreted, no rules
+	require.False(t, m.Update.HasReach())
+	mp.Value = nil
 
 	m.Update.Withdraw()
 	require.NoError(t, m.Marshal(caps.Caps{}))

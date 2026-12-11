@@ -15,7 +15,7 @@ import (
 // Iff that contradicts msg.HasAddPath(), it parses u again with u.Msg.ParseAddPath
 // set to what the data says, and keeps that iff successful. Returns the final result.
 func (u *Update) guessAddPath(cps caps.Caps, err error) error {
-	if !cps.Has(caps.CAP_ADDPATH_GUESS) || u.Msg.ParseAddPath != nil {
+	if !cps.Has(caps.CAP_ADDPATH_GUESS) {
 		return err
 	}
 

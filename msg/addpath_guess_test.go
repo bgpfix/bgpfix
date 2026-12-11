@@ -9,6 +9,7 @@ import (
 	"github.com/bgpfix/bgpfix/afi"
 	"github.com/bgpfix/bgpfix/attrs"
 	"github.com/bgpfix/bgpfix/caps"
+	"github.com/bgpfix/bgpfix/meta"
 	"github.com/bgpfix/bgpfix/nlri"
 )
 
@@ -78,6 +79,17 @@ func TestAddPathGuess(t *testing.T) {
 				t.Errorf("ParseAddPath = %v, want addpath=%v", m.ParseAddPath, tt.addpath)
 			}
 		})
+	}
+}
+
+// the data wins over metadata, eg. MRT dumps with ADD-PATH in non-ADD-PATH records
+func TestAddPathGuessOverridesMeta(t *testing.T) {
+	m := NewMsg()
+	m.Type = UPDATE
+	m.Data = guessUpdate([]byte{0, 0, 0, 1, 24, 192, 0, 2})
+	m.ParseAddPath = meta.AddPathOff
+	if err := m.Parse(guessCaps()); err != nil || len(m.Update.Reach) != 1 {
+		t.Fatalf("reach=%v err=%v", m.Update.Reach, err)
 	}
 }
 

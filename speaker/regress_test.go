@@ -146,3 +146,32 @@ func TestSendOpenDoesNotMutatePipeCaps(t *testing.T) {
 		t.Fatalf("p.Caps CAP_AS4 was mutated in place: got %d, want 65500", as4.ASN)
 	}
 }
+
+// a nil capability in LocalCaps stays blocked
+func TestSendOpenBlockedCaps(t *testing.T) {
+	p, spk := setup(t, 90)
+	spk.Options.LocalCaps.Set(caps.CAP_AS4, nil)
+	spk.Options.LocalCaps.Set(caps.CAP_MP, nil)
+	got := make(chan *msg.Msg, 1)
+	p.Options.OnMsg(func(m *msg.Msg) bool {
+		got <- m
+		return false
+	}, 0, msg.OPEN)
+	if err := p.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer p.Stop()
+	go drain(p.L)
+	go drain(p.R)
+
+	spk.sendOpen(nil)
+
+	select {
+	case m := <-got:
+		if m.Open.Caps.Has(caps.CAP_AS4) || m.Open.Caps.Has(caps.CAP_MP) {
+			t.Fatalf("blocked capabilities sent: %s", m.Open.Caps.String())
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no OPEN")
+	}
+}
