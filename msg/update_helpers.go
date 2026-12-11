@@ -81,7 +81,16 @@ func (u *Update) AllReach() []nlri.Prefix {
 
 // HasReach returns true iff u announces reachable NLRI (for any address family).
 func (u *Update) HasReach() bool {
-	return len(u.AllReach()) > 0
+	if len(u.AllReach()) > 0 {
+		return true
+	}
+	mp := u.ReachMP()
+	if mp == nil || mp.Prefixes() != nil {
+		return false
+	} else if fs, ok := mp.Value.(*attrs.MPFlowspec); ok {
+		return len(fs.Rules) > 0
+	}
+	return len(mp.Data) > 0 // not interpreted
 }
 
 // AddReach adds all reachable prefixes to u.
@@ -160,7 +169,7 @@ func (u *Update) Withdraw() {
 			mp.Value.Marshal(caps.Caps{}, &u.Msg.Meta)
 		}
 		un := u.Attrs.Use(attrs.ATTR_MP_UNREACH).(*attrs.MP)
-		un.AS, un.Data = mp.AS, slices.Clone(mp.Data)
+		un.AS, un.Data, un.Value = mp.AS, slices.Clone(mp.Data), nil
 	}
 
 	reach := slices.Clone(u.AllReach()) // NB: clone, the dropped MP_REACH may be re-used

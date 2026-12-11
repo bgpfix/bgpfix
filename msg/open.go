@@ -72,10 +72,14 @@ func (o *Open) Parse() error {
 
 	// parse optional parameters
 	pslen := int(buf[9])
-	if pslen > 0 {
+	if pslen == 0 {
+		if len(buf) != OPEN_MINLEN {
+			return ErrParams
+		}
+	} else {
 		params, ext := buf[10:], false
 
-		// extended length?
+		// extended length? (RFC 9072: told by the first type == 255, whatever pslen says)
 		if len(params) >= 3 && params[0] == PARAM_EXTLEN {
 			ext = true
 			pslen = int(msb.Uint16(params[1:3]))

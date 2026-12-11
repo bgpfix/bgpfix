@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bgpfix/bgpfix/afi"
 	"github.com/bgpfix/bgpfix/caps"
 	"github.com/bgpfix/bgpfix/meta"
 	"github.com/bgpfix/bgpfix/msg"
@@ -117,4 +118,60 @@ func TestRemoteIdAny(t *testing.T) {
 		t.Errorf("not established")
 	}
 	p.Stop()
+}
+
+// regression: sendOpen must not mutate shared CAP_MP / CAP_AS4 pointers in p.Caps
+func TestSendOpenDoesNotMutatePipeCaps(t *testing.T) {
+	p, spk := setup(t, 90)
+	mp := caps.NewMP(caps.CAP_MP).(*caps.MP)
+	mp.Add(afi.AFI_IPV4, afi.SAFI_UNICAST)
+	p.Caps.Set(caps.CAP_MP, mp)
+	as4 := caps.NewAS4(caps.CAP_AS4).(*caps.AS4)
+	as4.ASN = 65500
+	p.Caps.Set(caps.CAP_AS4, as4)
+	spk.Options.LocalASN = 65000
+	if err := p.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer p.Stop()
+	go drain(p.L)
+	go drain(p.R)
+
+	spk.sendOpen(nil)
+
+	if len(mp.Proto) != 1 || !mp.Has(afi.AFI_IPV4, afi.SAFI_UNICAST) {
+		t.Fatalf("p.Caps CAP_MP was mutated in place: %v", mp.Proto)
+	}
+	if as4.ASN != 65500 {
+		t.Fatalf("p.Caps CAP_AS4 was mutated in place: got %d, want 65500", as4.ASN)
+	}
+}
+
+// a nil capability in LocalCaps stays blocked
+func TestSendOpenBlockedCaps(t *testing.T) {
+	p, spk := setup(t, 90)
+	spk.Options.LocalCaps.Set(caps.CAP_AS4, nil)
+	spk.Options.LocalCaps.Set(caps.CAP_MP, nil)
+	got := make(chan *msg.Msg, 1)
+	p.Options.OnMsg(func(m *msg.Msg) bool {
+		got <- m
+		return false
+	}, 0, msg.OPEN)
+	if err := p.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer p.Stop()
+	go drain(p.L)
+	go drain(p.R)
+
+	spk.sendOpen(nil)
+
+	select {
+	case m := <-got:
+		if m.Open.Caps.Has(caps.CAP_AS4) || m.Open.Caps.Has(caps.CAP_MP) {
+			t.Fatalf("blocked capabilities sent: %s", m.Open.Caps.String())
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no OPEN")
+	}
 }

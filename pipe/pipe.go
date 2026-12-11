@@ -163,14 +163,9 @@ func (p *Pipe) checkEstablished(ev *Event) bool {
 			}
 		})
 
-		// keep the pseudo-capabilities, never seen in OPENs
-		p.Caps.Each(func(i int, cc caps.Code, c caps.Cap) {
-			if cc > 0xff {
-				common.Set(cc, c)
-			}
-		})
-
-		// overwrite p.Caps; NB: concurrent parsers must never see it empty
+		// overwrite p.Caps (dropping pseudo-capabilities like CAP_AS_GUESS / CAP_ADDPATH_GUESS
+		// now that the live session has negotiated real capabilities);
+		// NB: concurrent parsers must never see it empty
 		p.Caps.Replace(common)
 		p.Info().Bytes("caps", p.Caps.ToJSON(nil)).Msg("negotiated session capabilities")
 	}

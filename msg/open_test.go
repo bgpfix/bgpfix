@@ -30,3 +30,17 @@ func TestOpen_MarshalNonIPv4Identifier(t *testing.T) {
 	require.NoError(t, o.Marshal())
 	require.Len(t, m.Data, OPEN_MINLEN)
 }
+
+func TestOpen_ParseTrailingAndExtLen(t *testing.T) {
+	// trailing bytes when Opt Parm Len == 0 must fail
+	m := NewMsg()
+	m.Type = OPEN
+	m.Data = []byte{4, 0, 1, 0, 90, 1, 2, 3, 4, 0, 0xde, 0xad}
+	require.ErrorIs(t, m.Open.Parse(), ErrParams)
+
+	// RFC 9072: extended length is told by the type 255, even iff Opt Parm Len != 255
+	m = NewMsg()
+	m.Type = OPEN
+	m.Data = []byte{4, 0, 1, 0, 90, 1, 2, 3, 4, 1, 255, 0, 0}
+	require.NoError(t, m.Open.Parse())
+}

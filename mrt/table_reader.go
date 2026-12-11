@@ -163,12 +163,14 @@ func (br *Reader) emitTable(cb pipe.CallbackFunc) error {
 			continue
 		}
 		ts.pending[idx] = pend
-	}
 
-	// too many peers in flight? emit what we have
-	// NB: costs only aggregation, which is useless at this many peers anyway
-	if len(ts.pending) > tableInFlightMax {
-		return br.Flush(cb)
+		// too many peers in flight? emit what we have
+		// NB: costs only aggregation, which is useless at this many peers anyway
+		if len(ts.pending) > tableInFlightMax {
+			if err := br.Flush(cb); err != nil {
+				return err
+			}
+		}
 	}
 
 	return nil
@@ -230,7 +232,10 @@ func (br *Reader) newPending(ats, nh []byte, pe *PeerEntry, pfx nlri.Prefix, ap 
 	// tag with peer metadata
 	if !br.NoTags {
 		t := (&m.Tags)
-		t.PeerAS, t.PeerIP = pe.AS, pe.IP
+		t.PeerAS = pe.AS
+		if !pe.IP.IsUnspecified() { // NB: as in BGP4MP, eg. the collector's own routes
+			t.PeerIP = pe.IP
+		}
 	}
 
 	return &tablePending{
@@ -304,7 +309,7 @@ func tableAttrs(blob []byte) (ats, nh []byte, err error) {
 			case len(body) >= 5 && 4+int(body[3]) <= len(body):
 				// full rfc4760 form, as written by RouteViews;
 				// the embedded NLRI repeats the record prefix - ignored
-				nh = body[4 : 4+body[3]]
+				nh = body[4 : 4+int(body[3])]
 			default:
 				return nil, nil, ErrLength
 			}

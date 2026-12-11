@@ -3,6 +3,7 @@ package mrt
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"math"
 	"net/netip"
 	"strconv"
@@ -52,7 +53,7 @@ func (b4 *Bgp4) Init(mrt *Mrt) {
 
 // Reset prepares b4 for re-use
 func (b4 *Bgp4) Reset() {
-	b4.BgpData = nil
+	*b4 = Bgp4{Mrt: b4.Mrt} // NB: also the session metadata, or FromMsg could leak it
 }
 
 // FromMsg copies BGP message m into BGP4MP message b4.
@@ -135,6 +136,8 @@ func (b4 *Bgp4) ToMsg(m *msg.Msg, notags bool) error {
 	// parse BGP header
 	off, err := m.FromBytes(b4.BgpData)
 	switch {
+	case err == io.ErrUnexpectedEOF:
+		return ErrShort
 	case err != nil:
 		return err
 	case off != len(b4.BgpData):
@@ -184,6 +187,11 @@ func (b4 *Bgp4) Parse() error {
 		return ErrType
 	}
 
+	// skip state changes (NB: before the length check, old Zebra wrote 8-byte ones)
+	if mrt.Sub == BGP4_STATE_CHANGE || mrt.Sub == BGP4_STATE_CHANGE_AS4 {
+		return ErrSub
+	}
+
 	// check buf length
 	buf := mrt.Data
 	if len(buf) < BGPMSG_HEADLEN {
@@ -192,14 +200,17 @@ func (b4 *Bgp4) Parse() error {
 
 	// read depending on subtype
 	var af afi.AFI
+	var aslen int
 	switch mrt.Sub {
 	case BGP4_MESSAGE, BGP4_MESSAGE_LOCAL, BGP4_MESSAGE_ADDPATH, BGP4_MESSAGE_LOCAL_ADDPATH:
+		aslen = 2
 		b4.PeerAS = uint32(msb.Uint16(buf[0:2]))
 		b4.LocalAS = uint32(msb.Uint16(buf[2:4]))
 		b4.Interface = msb.Uint16(buf[4:6])
 		af = afi.NewAFIBytes(buf[6:8])
 		buf = buf[8:]
 	case BGP4_MESSAGE_AS4, BGP4_MESSAGE_AS4_LOCAL, BGP4_MESSAGE_AS4_ADDPATH, BGP4_MESSAGE_AS4_LOCAL_ADDPATH:
+		aslen = 4
 		b4.PeerAS = msb.Uint32(buf[0:4])
 		b4.LocalAS = msb.Uint32(buf[4:8])
 		b4.Interface = msb.Uint16(buf[8:10])
@@ -225,6 +236,19 @@ func (b4 *Bgp4) Parse() error {
 		b4.PeerIP = netip.AddrFrom16([16]byte(buf[0:16]))
 		b4.LocalIP = netip.AddrFrom16([16]byte(buf[16:32]))
 		buf = buf[2*16:]
+	case 0xffff:
+		// NB: old Zebra (eg. RIPE RIS in 2003) wrote no interface, AF, and IPs for some
+		// messages, so what we just read is the BGP marker; libbgpdump has the same fix
+		if b4.Interface != 0xffff {
+			return fmt.Errorf("%w: %d", ErrAF, af)
+		}
+		buf = mrt.Data[2*aslen:]
+		if len(buf) < msg.HEADLEN {
+			return ErrShort
+		} else if !bytes.HasPrefix(buf, msg.BgpMarker) {
+			return fmt.Errorf("%w: %d", ErrAF, af)
+		}
+		b4.Interface, b4.PeerIP, b4.LocalIP = 0, netip.Addr{}, netip.Addr{}
 	default:
 		return fmt.Errorf("%w: %d", ErrAF, af)
 	}

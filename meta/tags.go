@@ -168,7 +168,8 @@ func (t *Tags) ToJSON(dst []byte) []byte {
 
 // FromJSON sets the tags in a JSON object src
 func (t *Tags) FromJSON(src []byte) error {
-	return json.ObjectEach(src, func(key string, val []byte, typ json.Type) error {
+	added := false
+	err := json.ObjectEach(src, func(key string, val []byte, typ json.Type) error {
 		// NB: key and val alias src, which the reader re-uses: copy them
 		// NB: ObjectEach already unescaped the key, so just copy it
 		k := strings.Clone(key)
@@ -179,9 +180,33 @@ func (t *Tags) FromJSON(src []byte) error {
 				return err
 			}
 		}
-		t.Set(k, v)
+		switch k {
+		case "PEER_IP", "PEER_AS", "PEER_ID", "LOCAL_IP", "LOCAL_AS", "COLLECTOR", "ROUTER", "SRC":
+			t.Set(k, v)
+		default:
+			if ValidKey(k) {
+				t.Other = append(t.Other, Tag{k, v})
+				added = true
+			}
+		}
 		return nil
 	})
+	if added {
+		// sort stably so later entries for the same key win; drop empty deletions
+		slices.SortStableFunc(t.Other, func(a, b Tag) int { return strings.Compare(a.Key, b.Key) })
+		out := t.Other[:0]
+		for i, tag := range t.Other {
+			if i+1 < len(t.Other) && t.Other[i+1].Key == tag.Key {
+				continue // overridden by a later value
+			}
+			if tag.Val != "" {
+				out = append(out, tag)
+			}
+		}
+		clear(t.Other[len(out):])
+		t.Other = out
+	}
+	return err
 }
 
 func addrString(a netip.Addr) string {

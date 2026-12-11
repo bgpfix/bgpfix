@@ -227,8 +227,17 @@ func (c *Client) SendSerial() bool {
 	version := c.version
 	c.mu.Unlock()
 
+	setWriteDeadline(conn)
 	err := writeSerialQuery(conn, version, sessid, serial)
 	return err == nil
+}
+
+// setWriteDeadline caps blocking writes on a net.Conn so a stalled RTR server
+// cannot pin Run/SendSerial indefinitely and defeat the RFC 8210 expire timer.
+func setWriteDeadline(w io.Writer) {
+	if conn, ok := w.(net.Conn); ok {
+		conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	}
 }
 
 // Version returns the negotiated protocol version (0 before first CacheResponse).
@@ -292,6 +301,7 @@ func (c *Client) start(conn net.Conn, ver byte) error {
 	c.hasSerial = false
 	c.mu.Unlock()
 
+	setWriteDeadline(conn)
 	return writeResetQuery(conn, ver)
 }
 
@@ -309,6 +319,7 @@ func (c *Client) sendResetQuery(w io.Writer, ver byte) error {
 	c.hasSerial = false
 	c.mu.Unlock()
 
+	setWriteDeadline(w)
 	return writeResetQuery(w, ver)
 }
 
@@ -319,6 +330,9 @@ func (c *Client) dispatch(w io.Writer, h pduHeader, payload []byte, ver *byte) e
 	switch h.Type {
 
 	case PDUCacheResponse:
+		if h.Version > VersionV2 {
+			return fmt.Errorf("rtr: unsupported CacheResponse version %d", h.Version)
+		}
 		c.mu.Lock()
 		resync := c.resetPending
 		// NB: a session-ID change means the cache lost its state (RFC 8210 section
@@ -405,6 +419,7 @@ func (c *Client) dispatch(w io.Writer, h pduHeader, payload []byte, ver *byte) e
 			}
 			if newSerial != curSerial {
 				c.wmu.Lock()
+				setWriteDeadline(w)
 				err := writeSerialQuery(w, *ver, sessid, curSerial)
 				c.wmu.Unlock()
 				return err

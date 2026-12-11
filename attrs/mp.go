@@ -182,7 +182,11 @@ func (mp *MP) ToJSON(dst []byte) []byte {
 			dst = append(dst, ',')
 		}
 		dst = append(dst, `"data":`...)
-		dst = json.Hex(dst, mp.Data)
+		if len(mp.Data) == 0 {
+			dst = append(dst, `""`...) // NB: nil or not depends on buffer re-use
+		} else {
+			dst = json.Hex(dst, mp.Data)
+		}
 	}
 	return append(dst, '}')
 }

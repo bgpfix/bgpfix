@@ -146,3 +146,16 @@ func TestWriter(t *testing.T) {
 	require.Equal(t, []uint64{0, 5, 7, 1000}, stats)
 	require.Equal(t, "rtr1", br.Router)
 }
+
+func TestRouteMonitoringDoesNotCreatePeers(t *testing.T) {
+	br := NewReader(testPipe(t), nil)
+	b := NewBmp()
+	b.Type = MSG_ROUTE_MONITORING
+	b.Peer = Peer{Address: netip.MustParseAddr("192.0.2.1"), AS: 65001}
+	b.BgpData = mpUpdate
+	require.NoError(t, b.Marshal())
+
+	_, err := br.WriteFunc(b.Bytes(), func(m *msg.Msg) bool { return false })
+	require.NoError(t, err)
+	require.Empty(t, br.peers)
+}

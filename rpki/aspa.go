@@ -37,7 +37,10 @@ func Hop(aspa ASPA, cas, pas uint32) int {
 // The caller must do that check, skipping it for RS peers (RFC 7947).
 func VerifyPath(aspa ASPA, path []uint32, downstream bool) (result int, failCAS, failPAS uint32) {
 	n := len(path)
-	if n <= 1 {
+	if n == 0 {
+		return ASPA_INVALID, 0, 0
+	}
+	if n == 1 {
 		return ASPA_VALID, 0, 0
 	}
 
