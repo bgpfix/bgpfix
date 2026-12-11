@@ -364,4 +364,21 @@ func TestBGP4_OldZebra(t *testing.T) {
 	data = append([]byte{0x25, 0x8f, 0x31, 0x6e, 0, 1, 0xff, 0xff}, make([]byte, 8)...)
 	_, err = parse(BGP4_MESSAGE, append(data, makeBgpKeepalive()...))
 	require.ErrorIs(t, err, ErrAF)
+
+	// 0xffff/0xffff too short for a BGP header
+	_, err = parse(BGP4_MESSAGE, append([]byte{0x25, 0x8f, 0x31, 0x6e}, bytes.Repeat([]byte{0xff}, 18)...))
+	require.ErrorIs(t, err, ErrShort)
+
+	// 0xffff/0xffff without the full 16-byte BGP marker is still invalid AF
+	bad := append([]byte{0x25, 0x8f, 0x31, 0x6e, 0xff, 0xff, 0xff, 0xff}, make([]byte, 16)...)
+	_, err = parse(BGP4_MESSAGE, bad)
+	require.ErrorIs(t, err, ErrAF)
+
+	// truncated BGP payload inside an MRT record returns ErrShort, not io.ErrUnexpectedEOF
+	trunc := append([]byte{0x25, 0x8f, 0x31, 0x6e}, bytes.Repeat([]byte{0xff}, 16)...)
+	trunc = append(trunc, 0, 100, 4) // declares 100 bytes, has only 19
+	mr, err = parse(BGP4_MESSAGE, trunc)
+	require.NoError(t, err)
+	err = mr.Bgp4.ToMsg(msg.NewMsg(), false)
+	require.ErrorIs(t, err, ErrShort)
 }

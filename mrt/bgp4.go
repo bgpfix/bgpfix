@@ -3,6 +3,7 @@ package mrt
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"math"
 	"net/netip"
 	"strconv"
@@ -135,6 +136,8 @@ func (b4 *Bgp4) ToMsg(m *msg.Msg, notags bool) error {
 	// parse BGP header
 	off, err := m.FromBytes(b4.BgpData)
 	switch {
+	case err == io.ErrUnexpectedEOF:
+		return ErrShort
 	case err != nil:
 		return err
 	case off != len(b4.BgpData):
@@ -239,8 +242,13 @@ func (b4 *Bgp4) Parse() error {
 		if b4.Interface != 0xffff {
 			return fmt.Errorf("%w: %d", ErrAF, af)
 		}
-		b4.Interface, b4.PeerIP, b4.LocalIP = 0, netip.Addr{}, netip.Addr{}
 		buf = mrt.Data[2*aslen:]
+		if len(buf) < msg.HEADLEN {
+			return ErrShort
+		} else if !bytes.HasPrefix(buf, msg.BgpMarker) {
+			return fmt.Errorf("%w: %d", ErrAF, af)
+		}
+		b4.Interface, b4.PeerIP, b4.LocalIP = 0, netip.Addr{}, netip.Addr{}
 	default:
 		return fmt.Errorf("%w: %d", ErrAF, af)
 	}
