@@ -109,3 +109,13 @@ func TestTagsKeys(t *testing.T) {
 		t.Errorf("got %s", js)
 	}
 }
+
+func TestTagsFromJSONDupesAndOrder(t *testing.T) {
+	var tags Tags
+	if err := tags.FromJSON([]byte(`{"z":"1","a":"2","b":"3","a":"4","b":""}`)); err != nil {
+		t.Fatal(err)
+	}
+	if js := string(tags.ToJSON(nil)); js != `{"a":"4","z":"1"}` {
+		t.Errorf("got %s", js)
+	}
+}

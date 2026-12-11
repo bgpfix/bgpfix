@@ -158,8 +158,8 @@ func (br *Reader) WriteFunc(src []byte, cb pipe.CallbackFunc) (n int, err error)
 
 		// set message metadata, using the per-peer cache
 		var ps *peerState
-		if !br.NoTags || len(br.peers) > 0 {
-			ps = br.peer(&bm.Peer, !br.NoTags)
+		if len(br.peers) > 0 {
+			ps = br.peer(&bm.Peer, false)
 		}
 		br.setMeta(m, bm, br.obmp, ps)
 

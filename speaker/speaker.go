@@ -161,12 +161,13 @@ func (s *Speaker) onOpen(m *msg.Msg) bool {
 	// RFC 4271 8.2.2: expect the peer's KEEPALIVE within the hold time
 	// NB: theirs is >= the negotiated, so never too early
 	if ht > 0 {
-		time.AfterFunc(time.Duration(ht)*time.Second, func() {
+		t := time.AfterFunc(time.Duration(ht)*time.Second, func() {
 			if !s.estab.Load() && s.ctx.Err() == nil {
 				s.Warn().Int("hold", ht).Msg("session not established in time")
 				s.stop(ErrOpenTimeout)
 			}
 		})
+		context.AfterFunc(s.ctx, func() { t.Stop() })
 	}
 
 	return true
@@ -195,6 +196,8 @@ func (s *Speaker) sendOpen(ro *msg.Open) {
 		o.Identifier = ro.Identifier.Prev()
 	}
 
+	// clone mutable caps before modifying so we never race with s.pipe.Caps / opts.LocalCaps
+	o.Caps.Set(caps.CAP_AS4, caps.NewAS4(caps.CAP_AS4))
 	if opts.LocalASN >= 0 && opts.LocalASN <= math.MaxUint32 {
 		o.SetASN(uint32(opts.LocalASN)) // will add AS4
 	} else if opts.LocalASN < 0 && ro != nil {
@@ -215,13 +218,19 @@ func (s *Speaker) sendOpen(ro *msg.Open) {
 	// FIXME: add real capabilities
 	o.Caps.Use(caps.CAP_EXTENDED_MESSAGE)
 	o.Caps.Use(caps.CAP_ROUTE_REFRESH)
-	if mp, ok := o.Caps.Use(caps.CAP_MP).(*caps.MP); ok {
-		mp.Add(afi.AFI_IPV4, afi.SAFI_UNICAST)
-		mp.Add(afi.AFI_IPV4, afi.SAFI_FLOWSPEC)
-
-		mp.Add(afi.AFI_IPV6, afi.SAFI_UNICAST)
-		mp.Add(afi.AFI_IPV6, afi.SAFI_FLOWSPEC)
+	mp := caps.NewMP(caps.CAP_MP).(*caps.MP)
+	if prev, ok := o.Caps.Get(caps.CAP_MP).(*caps.MP); ok {
+		for as, v := range prev.Proto {
+			if v {
+				mp.Proto[as] = true
+			}
+		}
 	}
+	mp.Add(afi.AFI_IPV4, afi.SAFI_UNICAST)
+	mp.Add(afi.AFI_IPV4, afi.SAFI_FLOWSPEC)
+	mp.Add(afi.AFI_IPV6, afi.SAFI_UNICAST)
+	mp.Add(afi.AFI_IPV6, afi.SAFI_FLOWSPEC)
+	o.Caps.Set(caps.CAP_MP, mp)
 
 	// queue for sending
 	s.in.WriteMsg(o.Msg)
