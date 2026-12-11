@@ -6,8 +6,10 @@ import (
 
 	"github.com/bgpfix/bgpfix/afi"
 	"github.com/bgpfix/bgpfix/attrs"
+	"github.com/bgpfix/bgpfix/caps"
 	"github.com/bgpfix/bgpfix/nlri"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestUpdate_AddUnreachMixedFamilies(t *testing.T) {
@@ -32,4 +34,27 @@ func TestUpdate_AddUnreachMixedFamilies(t *testing.T) {
 	mp.Value = mpp
 	m.Update.AddUnreach(p6)
 	assert.ElementsMatch(t, []nlri.Prefix{p4, p6}, m.Update.AllUnreach())
+}
+
+// regression: HasReach() must see non-unicast MP_REACH, and Withdraw() must clear recycled MP_UNREACH.Value
+func TestUpdate_FlowspecHasReachAndWithdraw(t *testing.T) {
+	m := NewMsg().Switch(UPDATE)
+	// prime a recycled MP_UNREACH with a non-nil MPPrefixes Value (as happens in pooled msgs)
+	m.Update.AddUnreach(nlri.FromPrefix(netip.MustParsePrefix("2001:db8::/32")))
+	m.Switch(UPDATE)
+
+	// add a raw FlowSpec MP_REACH payload
+	mp := m.Update.Attrs.Use(attrs.ATTR_MP_REACH).(*attrs.MP)
+	mp.AS = afi.AS_IPV4_FLOWSPEC
+	mp.Data = []byte{0x05, 0x01, 0x18, 192, 0, 2} // 1 rule: dst 192.0.2.0/24
+
+	require.True(t, m.Update.HasReach())
+
+	m.Update.Withdraw()
+	require.NoError(t, m.Marshal(caps.Caps{}))
+
+	un := m.Update.UnreachMP()
+	require.NotNil(t, un)
+	require.Equal(t, afi.AS_IPV4_FLOWSPEC, un.AS)
+	require.Equal(t, []byte{0x05, 0x01, 0x18, 192, 0, 2}, un.Data)
 }

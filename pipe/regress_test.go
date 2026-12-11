@@ -220,10 +220,11 @@ func TestCapsNeverEmpty(t *testing.T) {
 	}
 }
 
-// pseudo-capabilities survive the negotiation
-func TestCapsKeepPseudo(t *testing.T) {
+// pseudo-capabilities (CAP_AS_GUESS, CAP_ADDPATH_GUESS) are dropped once OPEN negotiation succeeds
+func TestCapsDropPseudo(t *testing.T) {
 	p := newTestPipe(context.Background())
 	p.Options.Caps = true
+	p.Caps.Use(caps.CAP_AS_GUESS)
 	p.Caps.Use(caps.CAP_ADDPATH_GUESS)
 	est := make(chan struct{})
 	p.Options.OnEstablished(func(ev *Event) bool { close(est); return false })
@@ -241,8 +242,8 @@ func TestCapsKeepPseudo(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("not established")
 	}
-	if !p.Caps.Has(caps.CAP_ADDPATH_GUESS) {
-		t.Errorf("CAP_ADDPATH_GUESS dropped: %s", p.Caps.String())
+	if p.Caps.Has(caps.CAP_AS_GUESS) || p.Caps.Has(caps.CAP_ADDPATH_GUESS) {
+		t.Errorf("pseudo-capabilities survived negotiation: %s", p.Caps.String())
 	}
 	p.Stop()
 }

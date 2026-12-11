@@ -235,3 +235,16 @@ func TestExtNH_MarshalChunks(t *testing.T) {
 	}
 	require.Len(t, got.Proto, n)
 }
+
+func TestRaw_IntersectDedup(t *testing.T) {
+	a := NewRaw(CAP_GRACEFUL_RESTART).(*Raw)
+	b := NewRaw(CAP_GRACEFUL_RESTART).(*Raw)
+	var cps Caps
+	for range 500 {
+		require.NoError(t, a.Unmarshal([]byte{0x01, 0x02}, cps))
+		require.NoError(t, b.Unmarshal([]byte{0x01, 0x02}, cps))
+	}
+	res := a.Intersect(b).(*Raw)
+	require.Len(t, res.Raw, 1)
+	require.Equal(t, []byte{0x01, 0x02}, res.Raw[0])
+}

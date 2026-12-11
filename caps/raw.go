@@ -32,12 +32,18 @@ func (c *Raw) Intersect(cap2 Cap) Cap {
 	}
 
 	dst := &Raw{Code: c.Code}
+	if len(c.Raw) == 0 || len(c2.Raw) == 0 {
+		return dst
+	}
+	want := make(map[string]struct{}, len(c2.Raw))
+	for _, val2 := range c2.Raw {
+		want[string(val2)] = struct{}{}
+	}
 	for _, val := range c.Raw {
-		for _, val2 := range c2.Raw {
-			if bytes.Equal(val, val2) {
-				v := append([]byte(nil), val...) // copy
-				dst.Raw = append(dst.Raw, v)
-			}
+		k := string(val)
+		if _, ok := want[k]; ok {
+			delete(want, k) // deduplicate
+			dst.Raw = append(dst.Raw, append([]byte(nil), val...))
 		}
 	}
 	return dst
@@ -83,6 +89,11 @@ func (c *Raw) FromJSON(src []byte) error {
 			c.Raw = append(c.Raw, raw)
 			return nil
 		}
+	}
+
+	// empty value?
+	if len(src) == 0 {
+		return nil
 	}
 
 	// array of hex values?

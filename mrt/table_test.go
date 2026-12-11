@@ -449,6 +449,21 @@ func TestTableReader_V1_NoPeer(t *testing.T) {
 	require.Equal(t, "{}", string(msgs[0].Tags.ToJSON(nil)))
 }
 
+// regression: extended-length MP_REACH with body[3] >= 252 must not overflow uint8
+func TestTableAttrs_MPReachNHLenOverflow(t *testing.T) {
+	body := make([]byte, 256)
+	body[0] = 0x00 // != len(body)-1, so enters the full rfc4760 branch
+	body[3] = 252  // 4 + 252 == 256 (0 in uint8)
+	blob := make([]byte, 0, 4+len(body))
+	blob = append(blob, byte(attrs.ATTR_OPTIONAL|attrs.ATTR_EXTENDED), byte(attrs.ATTR_MP_REACH), byte(len(body)>>8), byte(len(body)))
+	blob = append(blob, body...)
+
+	ats, nh, err := tableAttrs(blob)
+	require.NoError(t, err)
+	require.Empty(t, ats)
+	require.Len(t, nh, 252)
+}
+
 // a truncated record stays buffered, and is reported by Buffered
 func TestReader_Buffered(t *testing.T) {
 	rec := mrtRecord(TABLE_DUMP2, PEER_INDEX_TABLE, makePeerIndex(testPeer1))

@@ -177,3 +177,10 @@ func TestToJSONPseudo(t *testing.T) {
 		t.Errorf("got %s", s)
 	}
 }
+
+func TestRaw_FromJSONEmpty(t *testing.T) {
+	c := NewRaw(CAP_ROUTE_REFRESH).(*Raw)
+	require.NoError(t, c.FromJSON(nil))
+	require.NoError(t, c.FromJSON([]byte{}))
+	require.Empty(t, c.Raw)
+}
